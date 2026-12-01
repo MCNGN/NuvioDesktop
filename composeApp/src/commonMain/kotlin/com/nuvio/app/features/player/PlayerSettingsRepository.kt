@@ -53,6 +53,7 @@ data class PlayerSettingsUiState(
     val secondaryPreferredSubtitleLanguage: String? = null,
     val subtitleStyle: SubtitleStyleState = SubtitleStyleState.DEFAULT,
     val addonSubtitleStartupMode: AddonSubtitleStartupMode = AddonSubtitleStartupMode.ALL_SUBTITLES,
+    val assSubtitleStyle: SubtitleStyleState = SubtitleStyleState.DEFAULT,
     val streamReuseLastLinkEnabled: Boolean = false,
     val streamReuseLastLinkCacheHours: Int = 24,
     val androidPlaybackEngine: AndroidPlaybackEngine = AndroidPlaybackEngine.ExoPlayer,
@@ -72,6 +73,7 @@ data class PlayerSettingsUiState(
     val audioOutputChannels: AudioOutputChannels = AudioOutputChannels.default,
     val maintainOriginalAudioOnDownmix: Boolean = true,
     val centerMixLevelDb: Int = 0,
+    val nightMode: NightMode = NightMode.OFF,
     val decoderPriority: Int = 1,
     val mapDV7ToHevc: Boolean = false,
     val tunnelingEnabled: Boolean = false,
@@ -172,6 +174,7 @@ object PlayerSettingsRepository {
     private var secondaryPreferredSubtitleLanguage: String? = null
     private var subtitleStyle = SubtitleStyleState.DEFAULT
     private var addonSubtitleStartupMode = AddonSubtitleStartupMode.ALL_SUBTITLES
+    private var assSubtitleStyle = SubtitleStyleState.DEFAULT
     private var streamReuseLastLinkEnabled = false
     private var streamReuseLastLinkCacheHours = 24
     private var androidPlaybackEngine = AndroidPlaybackEngine.ExoPlayer
@@ -191,6 +194,7 @@ object PlayerSettingsRepository {
     private var audioOutputChannels = AudioOutputChannels.default
     private var maintainOriginalAudioOnDownmix = true
     private var centerMixLevelDb = 0
+    private var nightMode = NightMode.OFF
     private var decoderPriority = 1
     private var mapDV7ToHevc = false
     private var tunnelingEnabled = false
@@ -278,6 +282,7 @@ object PlayerSettingsRepository {
         secondaryPreferredSubtitleLanguage = null
         subtitleStyle = SubtitleStyleState.DEFAULT
         addonSubtitleStartupMode = AddonSubtitleStartupMode.ALL_SUBTITLES
+        assSubtitleStyle = SubtitleStyleState.DEFAULT
         streamReuseLastLinkEnabled = false
         streamReuseLastLinkCacheHours = 24
         androidPlaybackEngine = AndroidPlaybackEngine.ExoPlayer
@@ -297,6 +302,7 @@ object PlayerSettingsRepository {
         audioOutputChannels = AudioOutputChannels.default
         maintainOriginalAudioOnDownmix = true
         centerMixLevelDb = 0
+        nightMode = NightMode.OFF
         decoderPriority = 1
         mapDV7ToHevc = false
         tunnelingEnabled = false
@@ -420,6 +426,7 @@ object PlayerSettingsRepository {
         addonSubtitleStartupMode = PlayerSettingsStorage.loadAddonSubtitleStartupMode()
             ?.let { runCatching { AddonSubtitleStartupMode.valueOf(it) }.getOrNull() }
             ?: AddonSubtitleStartupMode.ALL_SUBTITLES
+        assSubtitleStyle = decodeAssSubtitleStyle(PlayerSettingsStorage.loadAssSubtitleStyle())
         streamReuseLastLinkEnabled = PlayerSettingsStorage.loadStreamReuseLastLinkEnabled() ?: false
         streamReuseLastLinkCacheHours = PlayerSettingsStorage.loadStreamReuseLastLinkCacheHours() ?: 24
         androidPlaybackEngine = PlayerSettingsStorage.loadAndroidPlaybackEngine()
@@ -449,6 +456,7 @@ object PlayerSettingsRepository {
         maintainOriginalAudioOnDownmix = PlayerSettingsStorage.loadMaintainOriginalAudioOnDownmix() ?: true
         centerMixLevelDb = (PlayerSettingsStorage.loadCenterMixLevelDb() ?: 0)
             .coerceIn(CENTER_MIX_LEVEL_MIN_DB, CENTER_MIX_LEVEL_MAX_DB)
+        nightMode = NightMode.fromSettingValue(PlayerSettingsStorage.loadNightMode())
         decoderPriority = PlayerSettingsStorage.loadDecoderPriority() ?: 1
         mapDV7ToHevc = PlayerSettingsStorage.loadMapDV7ToHevc() ?: false
         tunnelingEnabled = PlayerSettingsStorage.loadTunnelingEnabled() ?: false
@@ -745,6 +753,27 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveAddonSubtitleStartupMode(mode.name)
     }
 
+    fun setAssSubtitleStyle(style: SubtitleStyleState) {
+        ensureLoaded()
+        setSubtitleStyle(
+            subtitleStyle.copy(
+                stripSdh = style.stripSdh,
+                useForcedSubtitles = style.useForcedSubtitles,
+                showOnlyPreferredLanguages = style.showOnlyPreferredLanguages,
+            ),
+        )
+        val normalized = style.copy(
+            fontSizeSp = style.fontSizeSp.coerceIn(subtitleFontSizeRangeSp),
+            outlineWidth = style.outlineWidth.coerceIn(subtitleOutlineWidthRange),
+            bottomOffset = style.bottomOffset.coerceIn(0, 200),
+            appearance = style.appearance.normalized(),
+        )
+        if (assSubtitleStyle == normalized) return
+        assSubtitleStyle = normalized
+        publish()
+        PlayerSettingsStorage.saveAssSubtitleStyle(normalized.encodeAssStyle())
+    }
+
     fun setStreamReuseLastLinkEnabled(enabled: Boolean) {
         ensureLoaded()
         if (streamReuseLastLinkEnabled == enabled) return
@@ -899,6 +928,14 @@ object PlayerSettingsRepository {
         centerMixLevelDb = clamped
         publish()
         PlayerSettingsStorage.saveCenterMixLevelDb(clamped)
+    }
+
+    fun setNightMode(mode: NightMode) {
+        ensureLoaded()
+        if (nightMode == mode) return
+        nightMode = mode
+        publish()
+        PlayerSettingsStorage.saveNightMode(mode.settingValue)
     }
 
     fun setDecoderPriority(priority: Int) {
@@ -1454,6 +1491,11 @@ object PlayerSettingsRepository {
             secondaryPreferredSubtitleLanguage = secondaryPreferredSubtitleLanguage,
             subtitleStyle = subtitleStyle,
             addonSubtitleStartupMode = addonSubtitleStartupMode,
+            assSubtitleStyle = assSubtitleStyle.copy(
+                stripSdh = subtitleStyle.stripSdh,
+                useForcedSubtitles = subtitleStyle.useForcedSubtitles,
+                showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages,
+            ),
             streamReuseLastLinkEnabled = streamReuseLastLinkEnabled,
             streamReuseLastLinkCacheHours = streamReuseLastLinkCacheHours,
             androidPlaybackEngine = androidPlaybackEngine,
@@ -1473,6 +1515,7 @@ object PlayerSettingsRepository {
             audioOutputChannels = audioOutputChannels,
             maintainOriginalAudioOnDownmix = maintainOriginalAudioOnDownmix,
             centerMixLevelDb = centerMixLevelDb,
+            nightMode = nightMode,
             decoderPriority = decoderPriority,
             mapDV7ToHevc = mapDV7ToHevc,
             tunnelingEnabled = tunnelingEnabled,

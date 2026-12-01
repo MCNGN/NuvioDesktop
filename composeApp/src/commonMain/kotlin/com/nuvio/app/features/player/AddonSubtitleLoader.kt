@@ -150,6 +150,7 @@ private suspend fun parseAddonSubtitles(response: String, request: SubtitleAddon
             detail = obj.stringValue("name").orEmpty(),
             uploader = obj.stringValue("uploader").orEmpty(),
             label = addonProvidedId?.takeIf { it != language && it != url },
+            title = obj.stringValue("label"),
         )
     }
 }
